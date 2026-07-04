@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>K8s E-Commerce Simulator v2</title>
+<style>
+  :root{
+    --bg:#0d1b2a; --grid:#16283e; --panel:#12233a; --line:#2e4a6b;
+    --ink:#dce8f5; --dim:#8aa3bd; --k8s:#4d8ef7; --ctrl:#f5b04d;
+    --svc:#3fd0c9; --pod:#8f7bf0; --pay:#f07b7b; --ok:#5fd08a;
+    --warn:#f5d54d; --dead:#e05555; --db:#4dc3f5;
+    --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,'Segoe UI',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg);
+    background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+    background-size:28px 28px;
+    color:var(--ink);font-family:var(--sans);min-height:100vh;
+  }
+  header{padding:18px 18px 6px;max-width:1240px;margin:0 auto}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--k8s);text-transform:uppercase}
+  h1{font-size:clamp(19px,4vw,28px);font-weight:700;margin-top:4px}
+  h1 em{font-style:normal;color:var(--svc)}
+  .sub{color:var(--dim);font-size:13px;margin-top:5px;max-width:700px;line-height:1.5}
+  .wrap{max-width:1240px;margin:0 auto;padding:10px 18px 40px;display:grid;grid-template-columns:1fr 400px;gap:16px}
+  @media(max-width:940px){.wrap{grid-template-columns:1fr}}
+
+  .stage{background:rgba(13,27,42,.6);border:1px solid var(--line);border-radius:12px;padding:10px}
+  .toolbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .toolbar button{
+    font-family:var(--mono);font-size:11.5px;padding:7px 11px;border-radius:8px;cursor:pointer;
+    border:1px solid var(--line);background:#152a44;color:var(--ink);font-weight:600;
+  }
+  .toolbar button:hover{filter:brightness(1.25)}
+  .toolbar button:disabled{opacity:.4;cursor:not-allowed}
+  .toolbar button:focus-visible{outline:2px solid var(--svc);outline-offset:2px}
+  .toolbar .go{background:var(--k8s);border-color:var(--k8s);color:#fff}
+  .toolbar .kill{background:#3a1a1a;border-color:var(--dead);color:var(--dead)}
+  .toolbar .kill.armed{background:var(--dead);color:#fff;animation:blink 1s infinite}
+  .toolbar .roll{background:#2e2415;border-color:var(--ctrl);color:var(--ctrl)}
+  .toolbar .hpa{background:#1a2e1f;border-color:var(--ok);color:var(--ok)}
+  .toolbar .yml{background:#132e2c;border-color:var(--svc);color:var(--svc)}
+  @keyframes blink{50%{filter:brightness(1.5)}}
+  .hintbar{font-family:var(--mono);font-size:11px;color:var(--warn);min-height:16px;margin-bottom:6px;padding:0 2px}
+
+  svg{width:100%;height:auto;display:block}
+  .hot{cursor:pointer}
+  .hot rect,.hot circle{transition:filter .15s,stroke .15s}
+  .hot:hover rect,.hot:hover circle{filter:brightness(1.45)}
+  .hot.active rect{stroke:#fff;stroke-width:2}
+  .flash rect{stroke:#fff !important;stroke-width:2.5 !important;filter:brightness(1.6)}
+  text{font-family:var(--mono);fill:var(--ink);pointer-events:none}
+  .lbl{font-size:10px;fill:var(--dim)}
+  .zone{font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+  .flow{stroke:var(--line);stroke-width:1.5;fill:none;stroke-dasharray:4 4}
+  #packet{opacity:0;transition:cx .7s ease,cy .7s ease}
+  .podG{cursor:pointer}
+  .podG circle{transition:filter .15s}
+  .podG:hover circle{filter:brightness(1.5)}
+  .killable circle{stroke:var(--dead) !important;stroke-dasharray:5 3;animation:blink 1s infinite}
+
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+  @media(max-width:940px){aside{position:static;max-height:none}}
+  .ptag{font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;padding:3px 8px;border-radius:4px;display:inline-block;margin-bottom:8px;background:rgba(255,255,255,.06)}
+  aside h2{font-size:17px;margin-bottom:8px}
+  aside p{font-size:13px;line-height:1.6;margin-bottom:10px}
+  aside p b{color:var(--svc)}
+  .cmd{font-family:var(--mono);font-size:11px;background:#0a1522;border:1px solid var(--line);border-left:3px solid var(--k8s);padding:8px 10px;border-radius:6px;margin-bottom:10px;color:var(--ok);overflow-x:auto;white-space:pre}
+  .ybtn{font-family:var(--mono);font-size:11.5px;padding:8px 14px;border-radius:8px;cursor:pointer;border:1px solid var(--svc);background:#132e2c;color:var(--svc);font-weight:700;margin-bottom:10px;display:none}
+  .ybtn:hover{filter:brightness(1.3)}
+  pre{font-family:var(--mono);font-size:10.5px;line-height:1.55;padding:12px;overflow-x:auto;background:#0a1522;color:#c7d8ea;border-radius:8px;border:1px solid var(--line)}
+  .yml-k{color:#7fb3f5}.yml-v{color:#f5c07f}.yml-c{color:#5a768f}
+  .steps{list-style:none;margin:6px 0 10px}
+  .steps li{font-family:var(--mono);font-size:11px;color:var(--dim);padding:4px 0 4px 18px;position:relative;line-height:1.5}
+  .steps li::before{content:"→";position:absolute;left:0;color:var(--svc)}
+  .steps li.done{color:var(--ink)}
+  .steps li.done::before{content:"✔";color:var(--ok)}
+
+  /* YAML library modal */
+  #modal{display:none;position:fixed;inset:0;background:rgba(5,12,20,.85);z-index:50;overflow:auto;padding:24px}
+  #modal.open{display:block}
+  .mbox{max-width:860px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .mbox h2{font-size:18px;margin-bottom:4px}
+  .mbox .sub{margin-bottom:14px}
+  .mclose{float:right;font-family:var(--mono);font-size:12px;padding:6px 12px;border-radius:6px;background:#152a44;border:1px solid var(--line);color:var(--ink);cursor:pointer}
+  details.yd{margin-bottom:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  details.yd summary{font-family:var(--mono);font-size:12px;padding:10px 14px;cursor:pointer;background:#0f1e32;user-select:none}
+  details.yd summary .kind{color:var(--ctrl);margin-right:8px}
+  details.yd pre{border:none;border-radius:0;border-top:1px solid var(--line)}
+  @media(prefers-reduced-motion:reduce){#packet{transition:none}.kill.armed,.killable circle{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">// kubernetes cluster simulator · v2</div>
+  <h1>E-Commerce on K8s: <em>chaos edition</em></h1>
+  <p class="sub">Trace API calls by path, <b style="color:var(--dead)">kill pods</b> and watch the self-healing loop, run a <b style="color:var(--ctrl)">rolling update</b>, trigger an <b style="color:var(--ok)">HPA scale-out</b>, and open the <b style="color:var(--svc)">YAML library</b> for every manifest.</p>
+</header>
+
+<div class="wrap">
+  <div class="stage">
+    <div class="toolbar">
+      <button class="go" data-trace="product">▶ GET /products</button>
+      <button class="go" data-trace="order">▶ POST /orders</button>
+      <button class="go" data-trace="payment">▶ POST /payments</button>
+      <button class="kill" id="btnKill">💀 Kill a pod</button>
+      <button class="roll" id="btnRoll">🚀 Rolling update</button>
+      <button class="hpa" id="btnHpa">🔥 Load spike (HPA)</button>
+      <button class="yml" id="btnYaml">📄 YAML library</button>
+    </div>
+    <div class="hintbar" id="hint">idle — click any box or pod to inspect it</div>
+
+    <svg viewBox="0 0 760 790" xmlns="http://www.w3.org/2000/svg" aria-label="Kubernetes cluster diagram">
+      <path class="flow" d="M380 52 V 96"/>
+      <path class="flow" d="M380 140 V 178"/>
+      <path class="flow" d="M300 222 C 240 250, 200 260, 185 292"/>
+      <path class="flow" d="M380 222 V 292"/>
+      <path class="flow" d="M460 222 C 520 250, 560 260, 575 292"/>
+      <path class="flow" d="M185 336 V 400"/>
+      <path class="flow" d="M380 336 V 400"/>
+      <path class="flow" d="M575 336 V 400"/>
+
+      <g class="hot" id="c-user" tabindex="0">
+        <rect x="310" y="16" width="140" height="36" rx="8" fill="#1a2c44" stroke="var(--line)"/>
+        <text x="380" y="39" text-anchor="middle" font-size="12">🌐 User / Browser</text>
+      </g>
+      <g class="hot" id="c-lb" tabindex="0">
+        <rect x="285" y="96" width="190" height="44" rx="8" fill="#173252" stroke="var(--k8s)"/>
+        <text x="380" y="115" text-anchor="middle" font-size="12" fill="var(--k8s)">☁ Cloud LoadBalancer</text>
+        <text x="380" y="130" text-anchor="middle" class="lbl">shop.example.com · 34.12.8.9</text>
+      </g>
+      <g class="hot" id="c-ingress" tabindex="0">
+        <rect x="270" y="178" width="220" height="44" rx="8" fill="#173252" stroke="var(--k8s)"/>
+        <text x="380" y="197" text-anchor="middle" font-size="12" fill="var(--k8s)">⇄ Ingress (nginx)</text>
+        <text x="380" y="212" text-anchor="middle" class="lbl">/orders /products /payments</text>
+      </g>
+
+      <g class="hot" id="c-svc-order" tabindex="0">
+        <rect x="110" y="292" width="150" height="44" rx="8" fill="#12312f" stroke="var(--svc)"/>
+        <text x="185" y="311" text-anchor="middle" font-size="11" fill="var(--svc)">order-svc</text>
+        <text x="185" y="326" text-anchor="middle" class="lbl" id="ep-order">endpoints: 2</text>
+      </g>
+      <g class="hot" id="c-svc-product" tabindex="0">
+        <rect x="305" y="292" width="150" height="44" rx="8" fill="#12312f" stroke="var(--svc)"/>
+        <text x="380" y="311" text-anchor="middle" font-size="11" fill="var(--svc)">product-svc</text>
+        <text x="380" y="326" text-anchor="middle" class="lbl" id="ep-product">endpoints: 1</text>
+      </g>
+      <g class="hot" id="c-svc-payment" tabindex="0">
+        <rect x="500" y="292" width="150" height="44" rx="8" fill="#3a2430" stroke="var(--pay)"/>
+        <text x="575" y="311" text-anchor="middle" font-size="11" fill="var(--pay)">payment-svc</text>
+        <text x="575" y="326" text-anchor="middle" class="lbl" id="ep-payment">endpoints: 2</text>
+      </g>
+
+      <!-- worker node 1 -->
+      <rect x="40" y="400" width="330" height="235" rx="12" fill="rgba(20,36,58,.55)" stroke="var(--line)"/>
+      <text x="56" y="422" class="zone" fill="var(--dim)">worker node 1 · 10.0.1.5</text>
+      <g class="hot" id="c-kubelet" tabindex="0">
+        <rect x="200" y="408" width="76" height="22" rx="5" fill="#1a2c44" stroke="var(--line)"/>
+        <text x="238" y="423" text-anchor="middle" font-size="9">kubelet</text>
+      </g>
+      <g class="hot" id="c-kubeproxy" tabindex="0">
+        <rect x="284" y="408" width="76" height="22" rx="5" fill="#1a2c44" stroke="var(--line)"/>
+        <text x="322" y="423" text-anchor="middle" font-size="9">kube-proxy</text>
+      </g>
+
+      <!-- worker node 2 -->
+      <rect x="390" y="400" width="330" height="235" rx="12" fill="rgba(20,36,58,.55)" stroke="var(--line)"/>
+      <text x="406" y="422" class="zone" fill="var(--dim)">worker node 2 · 10.0.1.6</text>
+      <g class="hot" id="c-kubelet2" tabindex="0">
+        <rect x="550" y="408" width="76" height="22" rx="5" fill="#1a2c44" stroke="var(--line)"/>
+        <text x="588" y="423" text-anchor="middle" font-size="9">kubelet</text>
+      </g>
+      <g class="hot" id="c-kubeproxy2" tabindex="0">
+        <rect x="634" y="408" width="76" height="22" rx="5" fill="#1a2c44" stroke="var(--line)"/>
+        <text x="672" y="423" text-anchor="middle" font-size="9">kube-proxy</text>
+      </g>
+
+      <g id="podsLayer"></g>
+
+      <!-- control plane -->
+      <rect x="40" y="650" width="680" height="72" rx="12" fill="rgba(58,44,20,.35)" stroke="var(--ctrl)" stroke-dasharray="6 4"/>
+      <text x="56" y="672" class="zone" fill="var(--ctrl)">control plane (master node)</text>
+      <g class="hot" id="c-apiserver" tabindex="0">
+        <rect x="180" y="680" width="120" height="30" rx="6" fill="#2e2415" stroke="var(--ctrl)"/>
+        <text x="240" y="699" text-anchor="middle" font-size="10" fill="var(--ctrl)">api-server</text>
+      </g>
+      <g class="hot" id="c-etcd" tabindex="0">
+        <rect x="312" y="680" width="90" height="30" rx="6" fill="#2e2415" stroke="var(--ctrl)"/>
+        <text x="357" y="699" text-anchor="middle" font-size="10" fill="var(--ctrl)">etcd</text>
+      </g>
+      <g class="hot" id="c-scheduler" tabindex="0">
+        <rect x="414" y="680" width="110" height="30" rx="6" fill="#2e2415" stroke="var(--ctrl)"/>
+        <text x="469" y="699" text-anchor="middle" font-size="10" fill="var(--ctrl)">scheduler</text>
+      </g>
+      <g class="hot" id="c-controller" tabindex="0">
+        <rect x="536" y="680" width="170" height="30" rx="6" fill="#2e2415" stroke="var(--ctrl)"/>
+        <text x="621" y="699" text-anchor="middle" font-size="10" fill="var(--ctrl)">controller-manager</text>
+      </g>
+
+      <circle id="packet" r="6" fill="var(--ok)"/>
+    </svg>
+  </div>
+
+  <aside id="panel">
+    <span class="ptag" id="pTag" style="color:var(--k8s)">START HERE</span>
+    <h2 id="pTitle">Pick a component or run a simulation</h2>
+    <p id="pBody">This cluster runs <b>order</b> (2 replicas), <b>product</b> (1 replica), <b>payment</b> (2 replicas + HPA) and a <b>StatefulSet database</b> with a PersistentVolume. Try killing a pod — including the DB — and compare what happens.</p>
+    <div id="pCmd" class="cmd" style="display:none"></div>
+    <button class="ybtn" id="pYamlBtn">📄 View YAML for this</button>
+    <div id="pYaml"></div>
+    <div id="pSteps"></div>
+  </aside>
+</div>
+
+<div id="modal" role="dialog" aria-label="YAML library">
+  <div class="mbox">
+    <button class="mclose" id="mClose">✕ close</button>
+    <h2>📄 YAML Library</h2>
+    <p class="sub">Every manifest for this cluster, in apply order. <code style="font-family:var(--mono);color:var(--ok)">kubectl apply -f .</code></p>
+    <div id="ylist"></div>
+  </div>
+</div>
+
+<script>
+/* ---------- YAML highlighter ---------- */
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const Y = s => esc(s)
+  .replace(/^(\s*-?\s*)([\w.\/-]+)(:)/gm,'$1<span class="yml-k">$2</span>$3')
+  .replace(/(#[^\n]*)/g,'<span class="yml-c">$1</span>');
+
+/* ---------- All manifests ---------- */
+const YAMLS = {
+ns:{kind:'Namespace',name:'shop',y:`apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop`},
+
+cm:{kind:'ConfigMap',name:'shop-config',y:`apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-config
+  namespace: shop
+data:
+  SPRING_PROFILES_ACTIVE: production
+  KAFKA_BROKERS: kafka-0.kafka:9092
+  LOG_LEVEL: INFO
+# non-secret config, injected via envFrom
+# change it -> restart pods (or use Spring Cloud
+# Kubernetes for live refresh)`},
+
+sec:{kind:'Secret',name:'payment-secrets',y:`apiVersion: v1
+kind: Secret
+metadata:
+  name: payment-secrets
+  namespace: shop
+type: Opaque
+stringData:                 # base64-encoded at rest
+  RAZORPAY_KEY: rzp_live_xxx
+  DB_PASSWORD: s3cr3t
+# NOTE: base64 != encryption. Enable
+# encryption-at-rest in etcd + RBAC-restrict
+# secret access. Prod: Vault / External Secrets`},
+
+dOrder:{kind:'Deployment',name:'order-deploy (full production spec)',y:`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-deploy
+  namespace: shop
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # 1 extra pod during rollout
+      maxUnavailable: 0    # never drop below 2 -> zero downtime
+  selector:
+    matchLabels:
+      app: order
+  template:
+    metadata:
+      labels:
+        app: order
+    spec:
+      affinity:
+        podAntiAffinity:   # spread replicas across nodes
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: order
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: order
+          image: myrepo/order-service:1.0
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: shop-config
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }  # scheduler uses this
+            limits:   { cpu: 500m, memory: 1Gi }    # OOMKill above this
+          readinessProbe:      # not ready -> removed from Service endpoints
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:       # failing -> container RESTARTED
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          lifecycle:
+            preStop:           # drain in-flight requests before SIGTERM
+              exec: { command: ["sh","-c","sleep 5"] }
+      terminationGracePeriodSeconds: 30`},
+
+dProduct:{kind:'Deployment',name:'product-deploy',y:`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-deploy
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: product
+  template:
+    metadata:
+      labels:
+        app: product
+    spec:
+      containers:
+        - name: product
+          image: myrepo/product-service:1.0   # rolling update -> :2.0
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits:   { cpu: 500m, memory: 1Gi }
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: 8080 }`},
+
+dPayment:{kind:'Deployment',name:'payment-deploy',y:`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-deploy
+  namespace: shop
+spec:
+  replicas: 2               # HPA overrides this at runtime
+  selector:
+    matchLabels:
+      app: payment
+  template:
+    metadata:
+      labels:
+        app: payment
+    spec:
+      containers:
+        - name: payment
+          image: myrepo/payment-service:1.0
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: payment-secrets
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }  # HPA % is of THIS
+            limits:   { cpu: "1",  memory: 1Gi }`},
+
+sOrder:{kind:'Service',name:'order-svc',y:`apiVersion: v1
+kind: Service
+metadata:
+  name: order-svc
+  namespace: shop
+spec:
+  type: ClusterIP
+  selector:
+    app: order        # matches pod label -> endpoints auto-managed
+  ports:
+    - port: 8080
+      targetPort: 8080`},
+
+sProduct:{kind:'Service',name:'product-svc',y:`apiVersion: v1
+kind: Service
+metadata:
+  name: product-svc
+  namespace: shop
+spec:
+  type: ClusterIP
+  selector:
+    app: product
+  ports:
+    - port: 8080
+      targetPort: 8080`},
+
+sPayment:{kind:'Service',name:'payment-svc',y:`apiVersion: v1
+kind: Service
+metadata:
+  name: payment-svc
+  namespace: shop
+spec:
+  type: ClusterIP
+  selector:
+    app: payment
+  ports:
+    - port: 8080
+      targetPort: 8080`},
+
+ing:{kind:'Ingress',name:'shop-ingress (path routing)',y:`apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop-ingress
+  namespace: shop
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [shop.example.com]
+      secretName: shop-tls          # cert-manager fills this
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /products(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: product-svc, port: { number: 8080 } }
+          - path: /orders(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: order-svc, port: { number: 8080 } }
+          - path: /payments(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: payment-svc, port: { number: 8080 } }`},
+
+lb:{kind:'Service',name:'ingress-nginx LoadBalancer',y:`apiVersion: v1
+kind: Service
+metadata:
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+spec:
+  type: LoadBalancer     # cloud provisions ONE external IP
+  selector:
+    app.kubernetes.io/name: ingress-nginx
+  ports:
+    - name: https
+      port: 443
+      targetPort: 443`},
+
+hpa:{kind:'HorizontalPodAutoscaler',name:'payment-hpa',y:`apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payment-hpa
+  namespace: shop
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payment-deploy
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70   # % of resources.requests.cpu
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300  # wait 5 min before scale-in`},
+
+pdb:{kind:'PodDisruptionBudget',name:'payment-pdb',y:`apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payment-pdb
+  namespace: shop
+spec:
+  minAvailable: 1        # node drain can NEVER kill both payment pods
+  selector:
+    matchLabels:
+      app: payment
+# protects you during node upgrades / spot interruptions`},
+
+sts:{kind:'StatefulSet',name:'orders-db (Postgres + PVC)',y:`apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-db
+  namespace: shop
+spec:
+  serviceName: orders-db-headless   # stable DNS: orders-db-0.orders-db-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orders-db
+  template:
+    metadata:
+      labels:
+        app: orders-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: payment-secrets, key: DB_PASSWORD }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:      # each replica gets its OWN PVC
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: gp3
+        resources:
+          requests:
+            storage: 20Gi
+# Deployment pods = cattle (random names, no identity)
+# StatefulSet pods = pets (orders-db-0, stable DNS, own disk)`},
+
+np:{kind:'NetworkPolicy',name:'payment-lockdown',y:`apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payment-lockdown
+  namespace: shop
+spec:
+  podSelector:
+    matchLabels:
+      app: payment
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: order          # ONLY order pods may call payment
+      ports:
+        - port: 8080
+# default in K8s = every pod can talk to every pod.
+# NetworkPolicy = firewall rules per pod. Fintech must-have.`}
+};
+
+/* ---------- component explainer data ---------- */
+const DATA = {
+ 'c-user':{tag:'CLIENT',color:'var(--k8s)',title:'User / Browser',body:'The user hits <b>shop.example.com</b>. Public DNS resolves it to the LoadBalancer IP. Pods, nodes, services — all invisible from here.',cmd:'curl https://shop.example.com/products'},
+ 'c-lb':{tag:'ENTRY',color:'var(--k8s)',title:'Cloud LoadBalancer',body:'<b>type: LoadBalancer</b> Service → cloud provisions one external IP/NLB. Production pattern: ONE LB in front of the Ingress controller, not one per microservice.',cmd:'kubectl get svc -n ingress-nginx',yaml:'lb'},
+ 'c-ingress':{tag:'L7 ROUTING',color:'var(--k8s)',title:'Ingress',body:'HTTP router: <b>/products</b> → product-svc, <b>/orders</b> → order-svc, <b>/payments</b> → payment-svc. Also terminates TLS. Try the three trace buttons to see each path light up.',cmd:'kubectl describe ingress shop-ingress -n shop',yaml:'ing'},
+ 'c-svc-order':{tag:'SERVICE',color:'var(--svc)',title:'order-svc',body:'Stable virtual IP + DNS (<b>order-svc.shop.svc.cluster.local</b>) in front of order pods. The <b>endpoints</b> count below the name is live — kill an order pod and watch it drop to 1, then recover.',cmd:'kubectl get endpoints order-svc -n shop -w',yaml:'sOrder'},
+ 'c-svc-product':{tag:'SERVICE',color:'var(--svc)',title:'product-svc',body:'Only 1 replica behind it — an <b>edge case</b>: kill that pod and /products returns 503 until the new pod is Ready. That\'s why prod runs ≥2 replicas + PDB.',cmd:'kubectl describe svc product-svc -n shop',yaml:'sProduct'},
+ 'c-svc-payment':{tag:'SERVICE',color:'var(--pay)',title:'payment-svc',body:'Fronts payment pods wherever they run. Protected by an <b>HPA</b> (scale 2→10 on CPU) and a <b>PodDisruptionBudget</b> (min 1 during node drains). See both in the YAML library.',cmd:'kubectl get hpa,pdb -n shop',yaml:'sPayment'},
+ 'c-kubelet':{tag:'NODE AGENT',color:'var(--dim)',title:'kubelet',body:'Per-node agent: receives pod specs from api-server, starts containers via containerd, runs <b>readiness/liveness probes</b>, reports status. During self-healing, this is who actually pulls the image and starts the new pod.',cmd:'journalctl -u kubelet -f'},
+ 'c-kubeproxy':{tag:'NODE AGENT',color:'var(--dim)',title:'kube-proxy',body:'Programs <b>iptables/IPVS</b> on every node: ClusterIP → DNAT → live pod IP, round-robin. When a pod dies, endpoints update and kube-proxy removes its rule — that\'s why traffic never hits a dead pod (if probes are set right).',cmd:'iptables -t nat -L KUBE-SERVICES | grep payment'},
+ 'c-apiserver':{tag:'CONTROL PLANE',color:'var(--ctrl)',title:'kube-apiserver',body:'Front door for everything: kubectl, kubelets, controllers. Validates + authenticates (RBAC), persists to etcd. Watch it flash during every simulation — nothing bypasses it.',cmd:'kubectl apply -f . --namespace shop'},
+ 'c-etcd':{tag:'CONTROL PLANE',color:'var(--ctrl)',title:'etcd',body:'Strongly-consistent key-value store (Raft consensus — CP system, unlike Cassandra\'s AP gossip). Holds desired state of EVERY object. Backup etcd = backup the cluster.',cmd:'etcdctl snapshot save backup.db'},
+ 'c-scheduler':{tag:'CONTROL PLANE',color:'var(--ctrl)',title:'kube-scheduler',body:'Assigns nodes to pending pods. <b>Filter</b> (enough CPU/mem per requests? taints?) then <b>score</b> (anti-affinity spread, image locality). In the kill simulation, watch it pick the node with fewer replicas of that app.',cmd:'kubectl get events -n shop --sort-by=.lastTimestamp'},
+ 'c-controller':{tag:'CONTROL PLANE',color:'var(--ctrl)',title:'controller-manager',body:'Reconciliation loops: <b>observed state ≠ desired state → act</b>. ReplicaSet controller replaces dead pods, Deployment controller runs rollouts, HPA controller scales. This loop is the single most important idea in Kubernetes.',cmd:'kubectl get rs -n shop'}
+};
+DATA['c-kubelet2']=DATA['c-kubelet'];
+DATA['c-kubeproxy2']=DATA['c-kubeproxy'];
+
+/* ---------- pod state ---------- */
+const APPS={
+ order:{color:'var(--pod)',fill:'#241d45',svc:'order',deploy:'order-deploy',replicas:2,yaml:'dOrder'},
+ product:{color:'var(--pod)',fill:'#241d45',svc:'product',deploy:'product-deploy',replicas:1,yaml:'dProduct'},
+ payment:{color:'var(--pay)',fill:'#3a2430',svc:'payment',deploy:'payment-deploy',replicas:2,yaml:'dPayment'},
+ coredns:{color:'var(--ok)',fill:'#1d3a2c',system:true},
+ db:{color:'var(--db)',fill:'#15303f',stateful:true,yaml:'sts'}
+};
+const rnd=()=>Math.random().toString(36).slice(2,6);
+let pods=[
+ {name:'order-7f9c-'+rnd(),app:'order',node:1,slot:0,status:'running',v:'v1'},
+ {name:'product-6d4b-'+rnd(),app:'product',node:1,slot:1,status:'running',v:'v1'},
+ {name:'coredns-559d',app:'coredns',node:1,slot:2,status:'running',v:''},
+ {name:'order-7f9c-'+rnd(),app:'order',node:2,slot:0,status:'running',v:'v1'},
+ {name:'payment-5c8d-'+rnd(),app:'payment',node:2,slot:1,status:'running',v:'v1'},
+ {name:'payment-5c8d-'+rnd(),app:'payment',node:2,slot:2,status:'running',v:'v1'},
+ {name:'orders-db-0',app:'db',node:2,slot:3,status:'running',v:''}
+];
+const SLOTX={1:[105,200,295],2:[455,550,645]};
+const SLOTY=[478,565];
+const slotXY=(node,slot)=>[SLOTX[node][slot%3],SLOTY[Math.floor(slot/3)]];
+const freeSlot=node=>{const used=pods.filter(p=>p.node===node).map(p=>p.slot);for(let i=0;i<6;i++)if(!used.includes(i))return i;return -1;};
+const pickNode=app=>{
+  const c1=pods.filter(p=>p.node===1&&p.app===app).length;
+  const c2=pods.filter(p=>p.node===2&&p.app===app).length;
+  if(c1!==c2)return c1<c2?1:2;                       // podAntiAffinity spread
+  const t1=pods.filter(p=>p.node===1).length, t2=pods.filter(p=>p.node===2).length;
+  const n=t1<=t2?1:2;
+  return freeSlot(n)>=0?n:(n===1?2:1);
+};
+
+/* ---------- render pods ---------- */
+const $=id=>document.getElementById(id);
+const layer=$('podsLayer');
+let killMode=false;
+function render(){
+  layer.innerHTML='';
+  pods.forEach(p=>{
+    const [x,y]=slotXY(p.node,p.slot);
+    const a=APPS[p.app];
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','podG'+(killMode&&!a.system?' killable':''));
+    g.setAttribute('data-name',p.name);
+    let stroke=a.color, dash='', op=1, fill=a.fill;
+    if(p.status==='terminating'){stroke='var(--dead)';op=.45;}
+    if(p.status==='pending'){stroke='var(--dim)';dash='4 4';op=.7;fill='#152030';}
+    if(p.status==='starting'){stroke='var(--warn)';dash='4 4';}
+    g.innerHTML=`
+      <circle cx="${x}" cy="${y}" r="34" fill="${fill}" stroke="${stroke}" ${dash?`stroke-dasharray="${dash}"`:''} opacity="${op}"/>
+      <text x="${x}" y="${y-8}" text-anchor="middle" font-size="8.5" fill="${stroke}">${p.status==='running'?'pod':p.status}</text>
+      <text x="${x}" y="${y+5}" text-anchor="middle" font-size="8">${p.name.length>14?p.name.slice(0,13)+'…':p.name}</text>
+      ${p.v?`<text x="${x}" y="${y+18}" text-anchor="middle" font-size="8" fill="${p.v==='v2'?'var(--ok)':'var(--dim)'}">${p.v}</text>`:''}`;
+    g.addEventListener('click',()=>killMode&&!a.system?killPod(p.name):showPod(p));
+    layer.appendChild(g);
+  });
+  ['order','product','payment'].forEach(app=>{
+    const n=pods.filter(p=>p.app===app&&p.status==='running').length;
+    $('ep-'+app).textContent='endpoints: '+n;
+  });
+}
+
+/* ---------- panel helpers ---------- */
+let activeEl=null, busy=false;
+function panel(tag,color,title,bodyHtml,cmd,yamlKey){
+  $('pTag').textContent=tag;$('pTag').style.color=color;
+  $('pTitle').textContent=title;$('pBody').innerHTML=bodyHtml;
+  const c=$('pCmd');if(cmd){c.style.display='block';c.textContent='$ '+cmd;}else c.style.display='none';
+  const b=$('pYamlBtn');
+  $('pYaml').innerHTML='';
+  if(yamlKey){b.style.display='inline-block';b.onclick=()=>{
+    const m=YAMLS[yamlKey];
+    $('pYaml').innerHTML=`<pre>${Y(m.y)}</pre>`;b.style.display='none';
+    $('pYaml').scrollIntoView({behavior:'smooth',block:'nearest'});
+  };}else b.style.display='none';
+  $('pSteps').innerHTML='';
+}
+function show(id){
+  const d=DATA[id];if(!d)return;
+  if(activeEl)activeEl.classList.remove('active');
+  activeEl=$(id);activeEl.classList.add('active');
+  panel(d.tag,d.color,d.title,d.body,d.cmd,d.yaml);
+}
+function showPod(p){
+  const a=APPS[p.app];
+  let body;
+  if(p.app==='coredns')body='Cluster DNS in <b>kube-system</b>: auto-creates records like <b>payment-svc.shop.svc.cluster.local → ClusterIP</b>. Managed by its own Deployment, so it self-heals too.';
+  else if(p.app==='db')body='A <b>StatefulSet</b> pod — a "pet", not "cattle". Stable name (<b>orders-db-0</b>), stable DNS, and its own <b>PersistentVolumeClaim</b> (20Gi gp3). Kill it: it comes back with the SAME name and re-attaches the SAME disk. Data survives.';
+  else body=`Owned by <b>${a.deploy}</b> (via a ReplicaSet). Desired replicas: <b>${a.replicas}</b>. Has resource requests/limits, readiness + liveness probes, and preStop hook for graceful shutdown. Arm 💀 Kill mode and click it to watch the reconciliation loop.`;
+  panel(p.app.toUpperCase()+' POD',a.color,p.name,body,`kubectl describe pod ${p.name} -n shop`,a.yaml);
+}
+document.querySelectorAll('.hot').forEach(el=>{
+  el.addEventListener('click',()=>show(el.id));
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show(el.id);}});
+});
+
+/* ---------- narration helpers ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function stepsInit(title){$('pSteps').innerHTML=`<ul class="steps" id="stepUl"></ul>`;}
+async function narrate(text,flashId){
+  $('hint').textContent=text;
+  const li=document.createElement('li');li.textContent=text;
+  $('stepUl').appendChild(li);
+  if(flashId){const el=$(flashId);el.classList.add('flash');await sleep(950);el.classList.remove('flash');}
+  else await sleep(950);
+  li.classList.add('done');
+}
+const setBusy=v=>{busy=v;document.querySelectorAll('.toolbar button').forEach(b=>b.disabled=v&&b.id!=='btnYaml');};
+
+/* ---------- traces ---------- */
+const SVC_XY={order:[185,314],product:[380,314],payment:[575,314]};
+const KP_XY={1:[322,419],2:[672,419]};
+async function trace(app){
+  if(busy)return;setBusy(true);
+  const target=pods.find(p=>p.app===app&&p.status==='running');
+  panel('REQUEST TRACE','var(--ok)',(app==='product'?'GET':'POST')+' /'+app+'s','Following the request through every layer:');
+  stepsInit();
+  const pk=$('packet');pk.style.opacity=1;
+  const move=(x,y)=>{pk.setAttribute('cx',x);pk.setAttribute('cy',y);};
+  move(380,34);await narrate('DNS: shop.example.com → LB IP 34.12.8.9','c-user');
+  move(380,118);await narrate('LoadBalancer → forwards to ingress-nginx pod','c-lb');
+  move(380,200);await narrate(`Ingress rule: path /${app}s → ${app}-svc:8080`,'c-ingress');
+  if(!target){
+    move(...SVC_XY[app]);await narrate(`${app}-svc has 0 ready endpoints → 503 Service Unavailable!`,'c-svc-'+app);
+    pk.setAttribute('fill','var(--dead)');await sleep(800);pk.style.opacity=0;pk.setAttribute('fill','var(--ok)');
+    $('hint').textContent='⚠ 503 — no ready pods. This is the single-replica edge case.';setBusy(false);return;
+  }
+  move(...SVC_XY[app]);await narrate(`${app}-svc ClusterIP — stable virtual IP, CoreDNS resolved it`,'c-svc-'+app);
+  move(...KP_XY[target.node]);await narrate(`kube-proxy (node ${target.node}) iptables DNAT → picks pod ${target.name}`, target.node===1?'c-kubeproxy':'c-kubeproxy2');
+  if(app==='order'){
+    move(...slotXY(target.node,target.slot));await narrate(`✔ ${target.name} handles it — then calls product-svc + payment-svc internally (pod→svc→pod, no ingress)`);
+  }else{
+    move(...slotXY(target.node,target.slot));await narrate(`✔ ${target.name} returns 200 OK`);
+  }
+  await sleep(600);pk.style.opacity=0;
+  $('hint').textContent='trace complete';setBusy(false);
+}
+document.querySelectorAll('[data-trace]').forEach(b=>b.addEventListener('click',()=>trace(b.dataset.trace)));
+
+/* ---------- kill / self-healing ---------- */
+$('btnKill').addEventListener('click',()=>{
+  if(busy)return;
+  killMode=!killMode;
+  $('btnKill').classList.toggle('armed',killMode);
+  $('hint').textContent=killMode?'☠ KILL MODE — click any pod (try the DB!)':'kill mode off';
+  render();
+});
+async function killPod(name){
+  if(busy)return;setBusy(true);killMode=false;$('btnKill').classList.remove('armed');
+  const p=pods.find(x=>x.name===name);const a=APPS[p.app];
+  const isSts=!!a.stateful, isSys=p.app==='coredns';
+  panel('SELF-HEALING','var(--dead)','💀 kubectl delete pod '+name,
+    isSts?'StatefulSet reconciliation — watch the <b>name</b> and <b>disk</b>:':'Deployment/ReplicaSet reconciliation loop, step by step:',
+    `kubectl delete pod ${name} -n shop`);
+  stepsInit();
+  await narrate('api-server receives delete → marks pod Terminating','c-apiserver');
+  p.status='terminating';render();
+  await narrate('endpoints controller removes pod IP from '+(isSts?'headless svc':p.app+'-svc → kube-proxy stops routing (watch endpoints count ↓)'),'c-controller');
+  render();
+  await narrate('preStop hook + SIGTERM → app drains in-flight requests (grace: 30s)');
+  pods=pods.filter(x=>x.name!==name);render();
+  const zero=!isSts&&!isSys&&pods.filter(x=>x.app===p.app&&x.status==='running').length===0;
+  if(zero)await narrate('⚠ EDGE CASE: 0 ready endpoints → /'+p.app+'s now returns 503 until recovery');
+  await narrate((isSts?'StatefulSet':'ReplicaSet')+' controller: observed '+(isSts?'0/1':'') +' < desired → create replacement','c-controller');
+  const newName=isSts?'orders-db-0':(isSys?'coredns-559d':p.app+'-'+p.name.split('-')[1]+'-'+rnd());
+  let node=isSts?p.node:pickNode(p.app);
+  let slot=freeSlot(node);if(slot<0){node=node===1?2:1;slot=freeSlot(node);}
+  const np={name:newName,app:p.app,node,slot,status:'pending',v:p.v};
+  pods.push(np);render();
+  await narrate('new pod object created: '+newName+(isSts?' (SAME name — stable identity)':' (new random suffix — cattle, not pets)'),'c-apiserver');
+  await narrate('scheduler: filter (cpu/mem requests fit?) + score (podAntiAffinity spread) → node '+node,'c-scheduler');
+  np.status='starting';render();
+  await narrate('kubelet on node '+node+': pull image → start container'+(isSts?' → re-attach the SAME 20Gi PVC (data intact!)':''), node===1?'c-kubelet':'c-kubelet2');
+  await narrate('readinessProbe /actuator/health passes…');
+  np.status='running';render();
+  await narrate('✔ pod Ready → endpoints updated → kube-proxy routes to it again','c-controller');
+  $('hint').textContent='✔ self-healed. You never ran a single command to fix it.';
+  setBusy(false);
+}
+
+/* ---------- rolling update ---------- */
+$('btnRoll').addEventListener('click',async()=>{
+  if(busy)return;setBusy(true);
+  panel('ROLLING UPDATE','var(--ctrl)','🚀 product-service 1.0 → 2.0',
+    'Zero-downtime deploy with <b>maxSurge: 1, maxUnavailable: 0</b>:',
+    'kubectl set image deploy/product-deploy product=myrepo/product-service:2.0 -n shop');
+  stepsInit();
+  await narrate('api-server: Deployment spec updated (image :2.0)','c-apiserver');
+  await narrate('Deployment controller creates NEW ReplicaSet (v2), keeps old RS (v1) for rollback','c-controller');
+  const node=pickNode('product');const slot=freeSlot(node);
+  const np={name:'product-9a1f-'+rnd(),app:'product',node,slot,status:'pending',v:'v2'};
+  pods.push(np);render();
+  await narrate('surge pod created FIRST (maxSurge:1) — old v1 still serving traffic','c-scheduler');
+  np.status='starting';render();
+  await narrate('kubelet pulls :2.0, starts container',node===1?'c-kubelet':'c-kubelet2');
+  await narrate('readinessProbe passes → v2 added to product-svc endpoints (endpoints: 2 briefly)');
+  np.status='running';render();
+  const old=pods.find(x=>x.app==='product'&&x.v==='v1');
+  old.status='terminating';render();
+  await narrate('only NOW is v1 terminated (maxUnavailable:0 → never below 1 ready)','c-controller');
+  pods=pods.filter(x=>x!==old);render();
+  await narrate('✔ rollout complete. Bad release? → kubectl rollout undo deploy/product-deploy');
+  $('hint').textContent='✔ v2 live with zero downtime';
+  setBusy(false);
+});
+
+/* ---------- HPA load spike ---------- */
+$('btnHpa').addEventListener('click',async()=>{
+  if(busy)return;setBusy(true);
+  panel('AUTOSCALING','var(--ok)','🔥 Flash sale — payment traffic ×5',
+    'HorizontalPodAutoscaler: target 70% CPU of <b>requests.cpu</b>, min 2 / max 10:',
+    'kubectl get hpa payment-hpa -n shop -w');
+  stepsInit();
+  await narrate('metrics-server scrapes kubelets: payment pods at 160% CPU');
+  await narrate('HPA controller: desired = ceil(2 × 160/70) = 5 → capped by pace, scaling to 4','c-controller');
+  await narrate('Deployment replicas 2 → 4 via api-server','c-apiserver');
+  for(let i=0;i<2;i++){
+    const node=pickNode('payment');let slot=freeSlot(node);
+    const np={name:'payment-5c8d-'+rnd(),app:'payment',node,slot,status:'pending',v:'v1'};
+    pods.push(np);render();
+    await narrate('scheduler places new payment pod on node '+node+' (anti-affinity spread)','c-scheduler');
+    np.status='starting';render();await sleep(500);
+    np.status='running';render();
+    await narrate('pod Ready → endpoints: '+pods.filter(x=>x.app==='payment'&&x.status==='running').length);
+  }
+  await narrate('CPU per pod drops to ~45% — load absorbed ✔');
+  await narrate('traffic normalizes… HPA waits stabilizationWindow (5 min) before scale-in — fast-forwarding');
+  const extra=pods.filter(x=>x.app==='payment').slice(2);
+  for(const e of extra){e.status='terminating';render();await sleep(500);pods=pods.filter(x=>x!==e);render();}
+  await narrate('✔ scaled back to minReplicas: 2. No human involved at any point.','c-controller');
+  $('hint').textContent='✔ HPA cycle complete';
+  setBusy(false);
+});
+
+/* ---------- YAML library ---------- */
+const ORDER=['ns','cm','sec','dOrder','dProduct','dPayment','sOrder','sProduct','sPayment','ing','lb','hpa','pdb','sts','np'];
+$('ylist').innerHTML=ORDER.map(k=>{const m=YAMLS[k];
+  return `<details class="yd"><summary><span class="kind">${m.kind}</span>${m.name}</summary><pre>${Y(m.y)}</pre></details>`;}).join('');
+$('btnYaml').addEventListener('click',()=>$('modal').classList.add('open'));
+$('mClose').addEventListener('click',()=>$('modal').classList.remove('open'));
+$('modal').addEventListener('click',e=>{if(e.target.id==='modal')$('modal').classList.remove('open')});
+
+render();
+</script>
+</body>
+</html>
